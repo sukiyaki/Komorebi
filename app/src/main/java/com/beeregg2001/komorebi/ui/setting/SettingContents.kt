@@ -28,6 +28,7 @@ import com.beeregg2001.komorebi.viewmodel.SmbServer
 import java.time.LocalTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import com.beeregg2001.komorebi.common.safeRequestFocus
 
 @Composable
 private fun ValidationErrorText(message: String) {
@@ -287,6 +288,10 @@ fun ConnectionSettingsContent(
     overridePortR: FocusRequester,
     cfIdR: FocusRequester,
     cfSecretR: FocusRequester,
+    // ★ 追加: HTTPS の証明書検証を省略するか (Issue #136)
+    allowSelfSignedCert: Boolean,
+    onToggleAllowSelfSignedCert: () -> Unit,
+    allowSelfSignedR: FocusRequester,
     sidebarR: FocusRequester,
     onClick: (FocusRequester) -> Unit
 ) {
@@ -300,10 +305,7 @@ fun ConnectionSettingsContent(
         if (previousBackendType != backendType) {
             previousBackendType = backendType
             delay(350)
-            try {
-                backendTypeR.requestFocus()
-            } catch (e: Exception) {
-            }
+            backendTypeR.safeRequestFocus()
         }
     }
 
@@ -312,10 +314,7 @@ fun ConnectionSettingsContent(
         if (previousPrefSrc != prefSrc) {
             previousPrefSrc = prefSrc
             delay(350)
-            try {
-                prefSrcR.requestFocus()
-            } catch (e: Exception) {
-            }
+            prefSrcR.safeRequestFocus()
         }
     }
 
@@ -653,12 +652,35 @@ fun ConnectionSettingsContent(
                     .focusProperties {
                         left = sidebarR
                         up = cfIdR
+                        down = allowSelfSignedR
                     },
                 onClick = {
                     onClick(cfSecretR); onEdit(
                     AppStrings.SETTINGS_INPUT_CF_CLIENT_SECRET,
                     cfClientSecret
                 )
+                })
+        }
+        // ★ 追加: HTTPS の証明書検証に関する設定 (Issue #136)。
+        // Cloudflare Access を使っている場合は変更できないようにする。サービストークンは
+        // 認証情報であり、証明書を検証しない経路で送らせないため。
+        SettingsSection(AppStrings.SETTINGS_SECTION_SECURITY) {
+            val cfAccessInUse = cfClientId.isNotEmpty() || cfClientSecret.isNotEmpty()
+            SettingItem(
+                AppStrings.SETTINGS_ITEM_ALLOW_SELF_SIGNED,
+                if (cfAccessInUse) {
+                    AppStrings.SETTINGS_ITEM_ALLOW_SELF_SIGNED_DISABLED
+                } else if (allowSelfSignedCert) "ON" else "OFF",
+                Icons.Default.Lock,
+                modifier = Modifier
+                    .focusRequester(allowSelfSignedR)
+                    .focusProperties {
+                        left = sidebarR
+                        up = cfSecretR
+                    },
+                onClick = {
+                    onClick(allowSelfSignedR)
+                    if (!cfAccessInUse) onToggleAllowSelfSignedCert()
                 })
         }
     }
