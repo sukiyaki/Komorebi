@@ -4,9 +4,9 @@
   "releaseNotes": "",
   "apkUrl": "",
   "beta": {
-    "versionCode": 20003,
-    "versionName": "1.2.0-beta-sukiyaki.3",
-    "releaseNotes": "## What's Changed\n* feat: 1.2.0-beta に更新 by @mega2nd in https://github.com/sukiyaki/Komorebi/pull/6\n* fix build by @mega2nd in https://github.com/sukiyaki/Komorebi/pull/9\n* fix build by @mega2nd in https://github.com/sukiyaki/Komorebi/pull/10\n\n\n**Full Changelog**: https://github.com/sukiyaki/Komorebi/compare/v1.1.0-beta7-sukiyaki.2...v1.2.0-beta-sukiyaki.3",
-    "apkUrl": "https://github.com/sukiyaki/Komorebi/releases/download/v1.2.0-beta-sukiyaki.3/Komorebi-1.2.0-beta-sukiyaki.3.apk"
+    "versionCode": 20004,
+    "versionName": "1.2.0-beta-sukiyaki.4",
+    "releaseNotes": "## What's Changed\n* Merge 1.2.0-beta by @mega2nd in https://github.com/sukiyaki/Komorebi/pull/11\n\n\n**Full Changelog**: https://github.com/sukiyaki/Komorebi/compare/v1.2.0-beta-sukiyaki.3...v1.2.0-beta-sukiyaki.4",
+    "apkUrl": "https://github.com/sukiyaki/Komorebi/releases/download/v1.2.0-beta-sukiyaki.4/Komorebi-1.2.0-beta-sukiyaki.4.apk"
   }
 }
