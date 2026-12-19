@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -47,6 +48,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import java.time.LocalTime
+import kotlinx.coroutines.withContext
+import com.beeregg2001.komorebi.common.restartApp
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -144,6 +147,8 @@ fun SettingsScreen(
                 FocusRequester(),
                 FocusRequester(),
                 FocusRequester(),
+                FocusRequester(),
+                // ★ 追加: 「自己署名証明書を許可する」用に1個増強 (Issue #136)
                 FocusRequester()
             ), // 1: Connection
             listOf(
@@ -218,7 +223,7 @@ fun SettingsScreen(
             var success = false
             for (i in 0..5) {
                 try {
-                    targetRequester?.requestFocus()
+                    targetRequester?.safeRequestFocus()
                     success = true
                     break
                 } catch (e: Exception) {
@@ -255,7 +260,24 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .background(colors.background)
                 .background(backgroundBrush)
-                .focusProperties { canFocus = !isDialogOpen }
+                // ダイアログ・サブ画面の表示中は、この設定画面の配下へフォーカスを入れない。
+                //
+                // canFocus = !isDialogOpen だけでは効かない。Compose はフォーカス対象ノードが
+                // 自身の親をさかのぼる際「最初に見つかったフォーカス対象ノード」で打ち切って
+                // focusProperties を収集するため、間に別のフォーカス対象が挟まる配下の要素には
+                // この指定が一切届かず、フォーカス可能なまま残る。
+                //
+                // onEnter { cancelFocusChange() } を持つフォーカスグループ
+                // (canFocus = false + focusTarget) にすることで、この Row 配下へのフォーカス侵入を
+                // フォーカス探索・明示的な requestFocus の両方で拒否する
+                // (MainRootBackground.isBackgroundFocusBlocked と同じ手法)。
+                .focusProperties {
+                    canFocus = false
+                    if (isDialogOpen) {
+                        onEnter = { cancelFocusChange() }
+                    }
+                }
+                .focusTarget()
                 .onKeyEvent {
                     if (it.type == KeyEventType.KeyDown && (it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK || it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_ESCAPE)) {
                         if (isDialogOpen) {
@@ -264,9 +286,9 @@ fun SettingsScreen(
                             // そのまま設定画面を閉じるとホーム画面まで抜けてしまうため、
                             // 「手前の画面を閉じる」動作に読み替える。
                             //
-                            // 上の focusProperties { canFocus = !isDialogOpen } は本来この脱出を
-                            // 防ぐためのものだが、Compose 1.7 以降は focus properties が子孫へ
-                            // 継承されないため、裏の各要素はフォーカス可能なまま残っている。
+                            // 上の focusProperties の onEnter で侵入を拒否しているが、
+                            // 既にフォーカスを持っていた要素がそのまま残るなど取りこぼしはありうる
+                            // ため、この読み替えは最終防衛線として残す。
                             closeDialog()
                         } else if (!uiState.isSidebarFocused) {
                             categoryFocusRequesters.getOrNull(uiState.selectedCategoryIndex)
@@ -640,6 +662,46 @@ fun SettingsScreen(
                             itemFocusRequesters[1][6],
                             itemFocusRequesters[1][8],
                             itemFocusRequesters[1][9],
+                            // ★ 追加: 自己署名証明書の許可 (Issue #136)。
+                            // 切り替えても OkHttpClient は @Singleton のため作り直されない。
+                            // 再起動が要ることを確認ダイアログで伝えてから保存する。
+                            prefs.allowSelfSignedCert,
+                            {
+                                val turningOn = !prefs.allowSelfSignedCert
+                                // 保存してから再起動を促す。保存の完了を待たずにプロセスを
+                                // 終えると DataStore への書き込みが失われるため、必ず待つ。
+                                val saveThenOfferRestart: () -> Unit = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            repository.saveBoolean(
+                                                SettingsRepository.ALLOW_SELF_SIGNED_CERT,
+                                                turningOn
+                                            )
+                                        }
+                                        uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                            title = AppStrings.RESTART_CONFIRM_TITLE,
+                                            message = AppStrings.RESTART_CONFIRM_MESSAGE,
+                                            onConfirm = { restartApp(context) },
+                                            confirmButtonText = AppStrings.RESTART_CONFIRM_BUTTON,
+                                            cancelButtonText = AppStrings.RESTART_LATER_BUTTON
+                                        )
+                                    }
+                                }
+                                if (turningOn) {
+                                    // 有効にするときだけ確認を挟む。証明書を確認しなくなる、
+                                    // つまり安全側から外れる変更なので、内容を読んでから選べるようにする。
+                                    uiState.activeDialog = SettingDialogState.ConfirmClear(
+                                        title = AppStrings.CERT_CONFIRM_ON_TITLE,
+                                        message = AppStrings.CERT_CONFIRM_ON_MESSAGE,
+                                        onConfirm = saveThenOfferRestart,
+                                        confirmButtonText = AppStrings.CERT_CONFIRM_ON_BUTTON
+                                    )
+                                } else {
+                                    // 無効に戻すのは安全側への変更なので、確認は挟まず保存する。
+                                    saveThenOfferRestart()
+                                }
+                            },
+                            itemFocusRequesters[1][12],
                             categoryFocusRequesters[1]
                         ) { uiState.restoreFocusRequester = it; uiState.restoreCategoryIndex = 1 }
 
@@ -1249,9 +1311,11 @@ fun SettingsScreen(
             is SettingDialogState.ConfirmClear -> ConfirmClearDialog(
                 state.title,
                 state.message,
-                if (state.title.contains("警告")) "有効にする" else "削除",
+                state.confirmButtonText
+                    ?: if (state.title.contains("警告")) "有効にする" else "削除",
                 { state.onConfirm(); closeDialog() },
-                { closeDialog() })
+                { closeDialog() },
+                state.cancelButtonText ?: AppStrings.BUTTON_CANCEL)
 
             is SettingDialogState.Licenses -> OpenSourceLicensesScreen(onBack = { closeDialog() })
             is SettingDialogState.DeviceCapabilities -> DeviceCapabilitiesScreen(onBack = { closeDialog() })

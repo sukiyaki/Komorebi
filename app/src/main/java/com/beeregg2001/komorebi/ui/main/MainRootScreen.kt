@@ -30,6 +30,7 @@ import com.beeregg2001.komorebi.ui.video.player.VideoPlayerScreen
 import com.beeregg2001.komorebi.viewmodel.*
 import com.beeregg2001.komorebi.ui.theme.AppTheme
 import com.beeregg2001.komorebi.ui.theme.KomorebiTheme
+import com.beeregg2001.komorebi.util.UpdateState
 import com.beeregg2001.komorebi.ui.theme.getSeasonalBackgroundBrush
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -360,6 +361,22 @@ fun MainRootScreen(
     LaunchedEffect(hasSyncError, isSettingsInitialized) {
         state.isSyncErrorVisible = hasSyncError && isSettingsInitialized
     }
+
+    // ★ 追加: HTTPS の証明書検証についての初回案内 (Issue #136)。
+    // 1.1.x までは検証を省略していたため、更新した利用者へ一度だけ知らせる。
+    // 初期設定が未完了のうちは出さない。接続先すら無い段階で証明書の話をしても仕方がなく、
+    // 「初期設定が必要です」の案内と重なってしまうため。
+    val certNoticeShown by settingsViewModel.certNoticeShown.collectAsState()
+    LaunchedEffect(certNoticeShown, isSettingsInitialized) {
+        state.isCertNoticeVisible = !certNoticeShown && isSettingsInitialized
+    }
+
+    // アップデート案内ダイアログも同様に、表示条件をここで一元化しておく。
+    // 実際の描画は MainRootDialogs 側だが、背面ツリーのフォーカスを止める判定
+    // (MainRootState.isForegroundOverlayVisible) がこの値を見る。
+    LaunchedEffect(updateState) {
+        state.isUpdateDialogVisible = updateState is UpdateState.UpdateAvailable
+    }
     val isEpgReady by epgViewModel.isInitialLoadComplete.collectAsState()
 
     val mirakurunIp by settingsViewModel.mirakurunIp.collectAsState(initial = "")
@@ -689,6 +706,18 @@ fun MainRootScreen(
                                         state.isMiniPlayerMode = true; state.toastMessage =
                                         "ミニプレイヤーに変更しました"
                                     },
+                                    // ★ 追加: リモコンの番組表キーから直接開く (項目5 段階3)。
+                                    // 視聴を終了してから番組表タブへ移る。タブの位置は
+                                    // getVisibleTabs() から引く (並びが変わっても追従させるため)。
+                                    onOpenGuide = {
+                                        val guideIndex = state.getVisibleTabs().indexOf("番組表")
+                                        if (guideIndex >= 0) {
+                                            state.selectedChannel = null
+                                            state.isReturningFromPlayer = true
+                                            state.isMiniPlayerMode = false
+                                            state.currentTabIndex = guideIndex
+                                        }
+                                    },
                                     timeFormat = timeFormat
                                 )
                             } else if (state.selectedProgram != null) {
@@ -802,6 +831,10 @@ fun MainRootScreen(
                     state.settingsInitialCategoryIndex = 8
                     state.settingsInitialFocusItemIndex = 2
                     state.isSettingsOpen = true
+                },
+                onDismissCertNotice = {
+                    state.isCertNoticeVisible = false
+                    settingsViewModel.markCertNoticeShown()
                 }
             )
         }
